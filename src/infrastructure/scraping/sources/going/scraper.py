@@ -17,8 +17,8 @@ GOING_CATEGORY_TO_TYPE = {
 GOING_TAGS_TO_GENRE = {
     'jazz': 'jazz',
     'pop': 'pop',
-    'rock': 'rock/punk',
-    'punk': 'rock/punk',
+    'rock': 'rock / punk',
+    'punk': 'rock / punk',
     'muzyka klasyczna': 'muzyka poważna',
     'koncerty przy świecach': 'muzyka poważna',
     'muzyka filmowa': 'muzyka filmowa',
@@ -28,8 +28,8 @@ GOING_TAGS_TO_GENRE = {
     'alternatywa': 'muzyka alternatywna',
     'rap': 'hip-hop',
     'festiwale muzyczne': 'festiwal muzyczny',
-    'blues': 'blues/soul',
-    'r&b soul': 'blues/soul'
+    'blues': 'blues / soul',
+    'r&b soul': 'blues / soul'
 }
 
 class GoingScraper(ISourceScraper):
@@ -91,7 +91,10 @@ class GoingScraper(ISourceScraper):
 
     def _parse_hit_to_card(self, hit: dict) -> EventCard | None:
 
-        external_id = str(hit.get("objectID"))
+        object_id = hit.get("objectID")
+        if not object_id:
+            return None
+        external_id = str(object_id)
 
         slug = hit.get("slug")
         if not slug:
