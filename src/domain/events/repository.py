@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from datetime import datetime
 from abc import ABC, abstractmethod
-from typing import Sequence
+from typing import Any, Sequence
 from uuid import UUID
 
 from domain.events.entities import Event
@@ -10,7 +10,11 @@ from domain.events.entities import Event
 class IEventRepository(ABC):
 
     @abstractmethod
-    async def add(self, event: Event) -> UUID:
+    async def insert(self, conn: Any, event: Event) -> UUID:
+        ...
+
+    @abstractmethod
+    async def update(self, conn: Any, event_id: UUID, event: Event) -> bool:
         ...
 
     @abstractmethod

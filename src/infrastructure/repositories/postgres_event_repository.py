@@ -1,5 +1,6 @@
 from __future__ import annotations
 from typing import Sequence, Any
+from unittest import result
 from uuid import UUID
 from datetime import datetime
 
@@ -29,31 +30,36 @@ class PostgresEventRepository(IEventRepository):
             updated_at=row["updated_at"]
         )
 
-    async def add(self, event: Event) -> None:
-        query = """
-            INSERT INTO events (
-            id, title, location, genre, event_type,
-            start_at, end_at, organizer_name, url,
-            cover_image_url, price, created_at, updated_at) 
-            VALUES ($1, $2, $3, $4, $5, $6, $7, $8,$9, $10, $11, $12, $13)
-                ON CONFLICT (url) DO UPDATE SET 
-                title = EXCLUDED.title,
-                location = EXCLUDED.location,
-                start_at = EXCLUDED.start_at,
-                end_at = EXCLUDED.end_at,
-                price = EXCLUDED.price,
-                cover_image_url = EXCLUDED.cover_image_url,
-                updated_at = NOW()
-            RETURNING id
-        """
-        row = await self._pool.fetchrow(
-            query,
-            event.id, event.title, event.location,
-            event.genre, event.event_type, event.start_at, event.end_at,
-            event.organizer_name, event.url, event.cover_image_url,
-            event.price, event.created_at, event.updated_at
+    async def insert(self, conn: asyncpg.Connection, event: Event) -> UUID:
+        row = await conn.fetchrow(
+            """
+                INSERT INTO events (
+                    id, title, location, genre, event_type,
+                    start_at, end_at, organizer_name, url,
+                    cover_image_url, price, created_at, updated_at)
+                VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+                RETURNING id
+            """,
+            event.id, event.title, event.location, event.genre, event.event_type,
+            event.start_at, event.end_at, event.organizer_name, event.url,
+            event.cover_image_url, event.price, event.created_at, event.updated_at,
         )
         return row["id"]
+
+    async def update(self, conn: asyncpg.Connection, event_id: UUID, event: Event) -> bool:
+        result = await conn.execute(
+            """
+                UPDATE events
+                SET title = $2, location = $3, genre = $4, event_type = $5,
+                    start_at = $6, end_at = $7, organizer_name = $8, url = $9,
+                    cover_image_url = $10, price = $11
+                WHERE id = $1
+            """,
+        event_id, event.title, event.location, event.genre, event.event_type,
+        event.start_at, event.end_at, event.organizer_name, event.url,
+        event.cover_image_url, event.price,
+        )
+        return result != "UPDATE 0"
 
     async def get_by_id(self, event_id: UUID) -> Event:
         query = "SELECT * FROM events WHERE id = $1"
