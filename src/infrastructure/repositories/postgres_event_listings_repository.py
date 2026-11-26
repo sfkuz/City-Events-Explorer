@@ -26,10 +26,11 @@ class PostgresEventListingsRepository:
                                             cover_image_url, price, price_currency, metadata_json,
                                             detail_status, first_seen_at, last_seen_at)
                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14::jsonb, $15, NOW(),
-                        NOW()) ON CONFLICT (source_id, source_event_url) DO
+                        NOW()) ON CONFLICT (source_id, external_event_id) DO
                 UPDATE SET
+                    source_event_url = EXCLUDED.source_event_url,
                     title = EXCLUDED.title,
-                    event_start_at = COALESCE (EXCLUDED.event_start_at, event_listings.event_start_at),
+                    event_start_at = EXCLUDED.event_start_at,
                     event_end_at = EXCLUDED.event_end_at,
                     city_text = EXCLUDED.city_text,
                     location = EXCLUDED.location,
@@ -38,7 +39,22 @@ class PostgresEventListingsRepository:
                     cover_image_url = EXCLUDED.cover_image_url,
                     price = EXCLUDED.price,
                     metadata_json = EXCLUDED.metadata_json,
-                    "status" = 'active',
+                    listing_status = 'active',
+                    normalization_status = CASE
+                        WHEN (event_listings.source_event_url, event_listings.title,
+                              event_listings.event_start_at, event_listings.event_end_at,
+                              event_listings.city_text, event_listings.location,
+                              event_listings.genre, event_listings.event_type,
+                              event_listings.cover_image_url, event_listings.price)
+                            IS DISTINCT FROM
+                              (EXCLUDED.source_event_url, EXCLUDED.title,
+                              EXCLUDED.event_start_at, EXCLUDED.event_end_at,
+                              EXCLUDED.city_text, EXCLUDED.location,
+                              EXCLUDED.genre, EXCLUDED.event_type,
+                              EXCLUDED.cover_image_url, EXCLUDED.price)
+                        THEN 'pending'
+                        ELSE event_listings.normalization_status
+                    END,
                     last_seen_at = NOW()
                 """
 
@@ -102,7 +118,7 @@ class PostgresEventListingsRepository:
             SELECT el.id, el.source_event_url, el.detail_attempts, s.code as source_code
             FROM event_listings el
             JOIN sources s ON el.source_id = s.id
-            WHERE el.status = 'active'
+            WHERE el.listing_status = 'active'
                 AND el.detail_status IN ('pending', 'failed')
                 AND (el.next_detail_retry_at IS NULL OR el.next_detail_retry_at <= NOW())
             ORDER BY el.first_seen_at ASC
