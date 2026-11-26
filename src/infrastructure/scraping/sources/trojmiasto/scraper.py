@@ -9,6 +9,7 @@ from selectolax.parser import HTMLParser
 
 from application.scraping.ports import ISourceScraper, IFetcher
 from application.scraping.dto import EventCard, EventDetails
+from infrastructure.scraping.sources.trojmiasto.parser import extract_external_id
 
 logger = logging.getLogger(__name__)
 
@@ -212,7 +213,7 @@ class TrojmiastoScraper(ISourceScraper):
                         organizer_name = perf
 
                     card = EventCard(
-                        external_event_id=norm_url.strip('/').split('/')[-1],
+                        external_event_id=extract_external_id(event_url),
                         source_event_url=event_url,
                         title=item.get("name", "Unknown").strip(),
                         event_start_at=self._safe_parse_dt(item.get("startDate")),
@@ -249,11 +250,11 @@ class TrojmiastoScraper(ISourceScraper):
                 if norm_url in events_dict:
                     target_event = events_dict[norm_url]
 
-                    type_el = html_card.css_first(".event__item__category")
+                    type_el = html_card.css_first("event__item__category event--item--category--1")
                     if type_el:
                         target_event.event_type = type_el.text(strip=True).lower()
 
-                    genre_el = html_card.css_first(".event__item__types")
+                    genre_el = html_card.css_first("event__item__types")
                     if genre_el:
                         target_event.genre = genre_el.text(strip=True).lower()
 
