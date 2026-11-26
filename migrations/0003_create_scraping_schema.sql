@@ -33,7 +33,7 @@ CREATE TABLE IF NOT EXISTS organizer_profiles (
 
 CREATE TABLE IF NOT EXISTS event_listings (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    source_id UUID REFERENCES sources(id) ON DELETE CASCADE,
+    source_id UUID NOT NULL REFERENCES sources(id) ON DELETE CASCADE,
     organizer_profile_id UUID REFERENCES organizer_profiles(id) ON DELETE SET NULL,
     discovered_from_feed_id UUID REFERENCES source_category_feeds(id) ON DELETE SET NULL,
 
@@ -57,8 +57,9 @@ CREATE TABLE IF NOT EXISTS event_listings (
     raw_payload_json JSONB,
     raw_html TEXT,
 
-    status VARCHAR(20) DEFAULT 'active',
-    detail_status VARCHAR(20) DEFAULT 'pending',
+    listing_status VARCHAR(20) NOT NULL DEFAULT 'active',
+    normalization_status VARCHAR(20) NOT NULL DEFAULT 'pending',
+    detail_status VARCHAR(20) NOT NULL DEFAULT 'pending',
 
     detail_attempts INT DEFAULT 0,
     detail_fetched_at TIMESTAMP WITH TIME ZONE,
@@ -70,9 +71,16 @@ CREATE TABLE IF NOT EXISTS event_listings (
     first_seen_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
     last_seen_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
 
-    UNIQUE(source_id, source_event_url)
+    CONSTRAINT event_listings_source_external_id_key UNIQUE (source_id, external_event_id),
+    CONSTRAINT event_listings_listing_status_chk CHECK (listing_status IN ('active', 'inactive')),
+    CONSTRAINT event_listings_normalization_status_chk CHECK (normalization_status IN ('pending', 'normalized', 'rejected'))
+
 );
 
 CREATE INDEX idx_event_listings_details
-ON event_listings (status, detail_status, next_detail_retry_at)
-WHERE status = 'active' AND detail_status IN ('pending', 'failed');
+ON event_listings (listing_status, detail_status, next_detail_retry_at)
+WHERE listing_status = 'active' AND detail_status IN ('pending', 'failed');
+
+CREATE INDEX idx_event_listings_normalization
+ON event_listings (normalization_status)
+WHERE normalization_status = 'pending';
