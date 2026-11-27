@@ -7,7 +7,7 @@ from uuid import UUID
 from datetime import datetime
 
 
-from application.scraping.dto import EventCard, PendingDetailEvent, EventDetails
+from application.scraping.dto import EventCard, ListingToNormalize, PendingDetailEvent, EventDetails
 
 logger = logging.getLogger(__name__)
 
@@ -77,41 +77,48 @@ class PostgresEventListingsRepository:
             logger.error(f"Failed to upsert events: {e}")
             raise
 
-    async def get_unprocessed_events(self) -> list[EventCard]:
+    async def get_pending_for_normalization(self) -> list[ListingToNormalize]:
         query = """
-        SELECT * FROM  event_listings 
-        WHERE detail_status = 'done'
-        AND status != 'normalized'
-        """
+            SELECT id, canonical_event_id, source_event_url, title,
+                event_start_at, event_end_at, city_text, location,
+                genre, event_type, cover_image_url, price
+            FROM event_listings
+            WHERE detail_status = 'done'
+                AND listing_status = 'active'
+                AND normalization_status = 'pending'
+            """
         rows = await self._pool.fetch(query)
-        cards = []
-        for row in rows:
-            cards.append(EventCard(
-                external_event_id=row['external_event_id'],
-                source_event_url=row['source_event_url'],
-                title=row['title'],
-                event_start_at=row['event_start_at'],
-                event_end_at=row['event_end_at'],
-                city_text=row['city_text'],
-                location=row['location'],
-                genre=row['genre'],
-                event_type=row['event_type'],
-                cover_image_url=row['cover_image_url'],
-                price_min=row['price'],
-                price_currency=row['price_currency']
-            ))
-        return cards
+        return [ListingToNormalize(
+            listing_id=r['id'],
+            canonical_event_id=r['canonical_event_id'],
+            source_event_url=r['source_event_url'],
+            title=r['title'],
+            event_start_at=r['event_start_at'],
+            event_end_at=r['event_end_at'],
+            city_text=r['city_text'],
+            location=r['location'],
+            genre=r['genre'],
+            event_type=r['event_type'],
+            cover_image_url=r['cover_image_url'],
+            price=r['price'],
+        ) for r in rows]
 
-    async def mark_as_normalized(self, normalized_data: list[tuple[str, UUID]]) -> None:
-        if not normalized_data:
-            return
-        query = """
-                UPDATE event_listings
-                SET status = 'normalized',
-                    canonical_event_id = $2
-                WHERE source_event_url = $1
-                """
-        await self._pool.executemany(query, normalized_data)
+    async def mark_as_normalized(self, conn: asyncpg.Connection, listing_id: UUID, event_id: UUID) -> None:
+        await conn.execute(
+            """
+            UPDATE event_listings
+            SET normalization_status = 'normalized',
+                canonical_event_id = $2
+            WHERE id = $1
+            """,
+            listing_id, event_id
+        )
+
+    async def mark_as_rejected(self, listing_id: UUID) -> None:
+        await self._pool.execute(
+            "UPDATE event_listings SET normalization_status = 'rejected' WHERE id = $1",
+            listing_id, 
+        )
 
     async def get_events_for_details(self, limit: int = 50) -> list[PendingDetailEvent]:
         query = """
