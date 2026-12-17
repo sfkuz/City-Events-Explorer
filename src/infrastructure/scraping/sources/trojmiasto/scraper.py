@@ -1,11 +1,11 @@
 import json
 import logging
 import asyncio
-from datetime import datetime
+from datetime import datetime, time
 from urllib.parse import urlparse, urljoin, quote
 import re
 from typing import Dict, Set, Tuple
-from selectolax.parser import HTMLParser
+from selectolax.parser import HTMLParser, Node
 
 from application.scraping.ports import ISourceScraper, IFetcher
 from application.scraping.dto import EventCard, EventDetails
@@ -17,7 +17,7 @@ class TrojmiastoScraper(ISourceScraper):
     def __init__(self, fetcher: IFetcher):
         self._fetcher = fetcher
         self.chunk_size = 20
-        self.max_scrolls = 5
+        self.max_scrolls = 60
         self.scroll_delay = 1.5
         self.max_concurrent_details = 4
 
@@ -33,11 +33,11 @@ class TrojmiastoScraper(ISourceScraper):
         logger.info(f"Extracted {len(main_events)} valid events from main page")
 
         encoded_path = quote(feed_url, safe='')
-        offset = self.chunk_size
 
         for step in range(self.max_scrolls):
             await asyncio.sleep(self.scroll_delay)
 
+            offset = self.chunk_size * (step + 1)
             logger.info(f"Scraping AJAX scroll {step + 1}/{self.max_scrolls} (offset {offset})...")
             ajax_url = self._build_ajax_url(encoded_path, offset)
 
@@ -51,18 +51,11 @@ class TrojmiastoScraper(ISourceScraper):
                 all_events_dict.update(chunk_events)
                 logger.info(f"Processed offset {offset}. Total collected so far {len(all_events_dict)}")
 
-                offset += self.chunk_size
-
             except Exception as e:
                 logger.error(f"Error fetching offset {offset}: {e}", exc_info=True)
                 continue
 
         return list(all_events_dict.values())
-
-
-    async def scrape_event_details(self, event_url: str) -> EventDetails:
-        #дописать логику деталей
-        return EventDetails()
 
     def _build_ajax_url(self, encoded_path: str, offset: int) -> str:
         return (
@@ -102,23 +95,28 @@ class TrojmiastoScraper(ISourceScraper):
     async def _process_page_data(self, html_content: str, feed_url: str) -> Tuple[Dict[str, EventCard], int]:
         tree = HTMLParser(html_content)
 
-        events_dict = self._extract_events_from_json(tree)
-        self._enrich_events_from_html(tree, feed_url, events_dict)
-
-        found_urls = set()
+        html_cards: Dict[str, Node] = {} 
+        
         for html_card in tree.css(".event__item__container"):
-            link_el = html_card.css_first("a")
-            if link_el and link_el.attributes.get("href"):
-                raw_url = urljoin(feed_url, link_el.attributes["href"])
-                found_urls.add(self._normalize_url(raw_url))
+            card_url = self._get_card_url(html_card, feed_url)
+            if card_url:
+                html_cards[card_url] = html_card
 
-        missing_urls = found_urls - set(events_dict.keys())
+        events_dict = self._extract_events_from_json(tree)
+        for card_url, html_card in html_cards.items():
+            event = self._enrich_events_from_html(html_card, card_url)
+            if event:
+                events_dict[card_url] = event
+
+        missing_urls = set(html_cards) - set(events_dict)
         if missing_urls:
             logger.info(f"Found {len(missing_urls)} events missing JSON-LD data. Fetching details concurrently...")
             detail_events = await self._fetch_missing_details(missing_urls)
             events_dict.update(detail_events)
 
-        return events_dict, len(found_urls)
+        self._enrich_events_from_html(html_cards, events_dict)
+
+        return events_dict, len(html_cards)
 
     async def _fetch_missing_details(self, urls: Set[str]) -> Dict[str, EventCard]:
         sem = asyncio.Semaphore(self.max_concurrent_details)
@@ -235,32 +233,88 @@ class TrojmiastoScraper(ISourceScraper):
 
         return events_dict
 
-    def _enrich_events_from_html(self, tree: HTMLParser, feed_url: str, events_dict: dict[str, EventCard]) -> None:
-        html_cards = tree.css(".event__item__container")
+    def _get_card_url(self, html_card: Node, feed_url: str) -> str | None:
+            link_el = html_card.css_first("a.event__item__title") or html_card.css_first("a")
+            if not link_el or not link_el.attributes.get("href"):
+                return None
+            return self._normalize_url(urljoin(feed_url, link_el.attributes["href"]))
 
-        for html_card in html_cards:
+    def _extract_event_from_html(self, html_card: Node, card_url: str) -> EventCard | None:
+        title = self._node_text(html_card.css_first(".event__item__title"))
+        date_el = html_card.css_first("event__item__date")
+        if not title or not date_el:
+            return None
+
+        if " - " in self._node_text(date_el).split("godz.")[0]:
+            return None
+
+        start_at = self._safe_parse_dt(date_el.attributes.get("content"))
+        if not start_at:
+            return None
+
+        location = (
+            self._node_text(html_card.css_first(".event__item__location__place"))
+            or self._node_text(html_card.css_first(".event__item__location"))
+        )
+        city_text = self._node_text(html_card.css_first(".event__item__location__city")).rstrip(", ")
+
+        return EventCard(
+            external_event_id=extract_external_id(card_url),
+            source_event_url=card_url,
+            title=title,
+            event_start_at=start_at,
+            city_text=city_text or None,
+            location=location or None,
+            cover_image_url=self._extract_card_image(html_card),
+            price_min=self._extract_card_price(html_card),
+            detail_complete=True
+        )
+
+    def _enrich_events_from_html(self, html_cards: Dict[str, Node], events_dict: Dict[str, EventCard]) -> None:
+        for event_url, target_event in events_dict.items():
             try:
-                link_el = html_card.css_first("a")
-                if not link_el or not link_el.attributes.get("href"):
+                if target_event.event_end_at and target_event.event_end_at.time() == time.min:
+                    target_event.event_end_at = target_event.event_end_at.replace(hour=23, minute=59, second=59)
+
+                html_card = html_cards.get(event_url)
+                if not html_card:
                     continue
 
-                raw_url = urljoin(feed_url, link_el.attributes["href"])
-                norm_url = self._normalize_url(raw_url)
+                title = self._node_text(html_card.css_first(".event__item__title"))
+                if title:
+                    target_event.title = title
 
-                if norm_url in events_dict:
-                    target_event = events_dict[norm_url]
+                type_el = html_card.css_first(".event__item__category")
+                if type_el:
+                    target_event.event_type = type_el.text(strip=True).lower()
 
-                    type_el = html_card.css_first("event__item__category event--item--category--1")
-                    if type_el:
-                        target_event.event_type = type_el.text(strip=True).lower()
+                genre_el = html_card.css_first(".event__item__types")
+                if genre_el:
+                    target_event.genre = genre_el.text(strip=True).lower()
 
-                    genre_el = html_card.css_first("event__item__types")
-                    if genre_el:
-                        target_event.genre = genre_el.text(strip=True).lower()
+                hour_match = re.search(
+                    r'(\d{1,2})[:.](\d{2})',
+                    self._node_text(html_card.css_first(".event__item__date__hour"))
+                )
+                if hour_match and target_event.event_start_at:
+                    target_event.event_start_at = target_event.event_start_at.replace(
+                        hour=int(hour_match.group(1)), minute=int(hour_match.group(2))
+                    )
 
             except Exception as e:
                 logger.error(f"Error enriching HTML card: {e}", exc_info=True)
                 continue
+
+    def _extract_card_price(self, html_card: Node) -> int | None:
+        price_el = html_card.css_first(".event__item__offers__price")
+        if price_el and "wstęp wolny" in self._node_text(price_el).lower():
+            return 0
+
+        prices = []
+        for info_el in html_card.css(".event__price__info"):
+            for match in re.findall(r'\d{1,3}(?: \d{3})+|\d+(?:,\d+)?', self._node_text(info_el)):
+                prices.append(int(float(match.replace(' ', '').replace(',', '.'))))
+        return min(prices) if prices else None
 
     @staticmethod
     def _normalize_url(url: str) -> str:
@@ -284,3 +338,16 @@ class TrojmiastoScraper(ISourceScraper):
         except ValueError:
             logger.warning(f"Could not parse datetime: {dt_str}")
             return None
+
+    @staticmethod
+    def _node_text(node: Node | None) -> str:
+        return " ".join(node.text().split()) if node else ""
+
+    @staticmethod
+    def _extract_card_image(html_card: Node) -> str | None:
+        img_el = html_card.css_first("img[itemprop='image']")
+        src = img_el.attributes.get("src") if img_el else None
+        if not src:
+            return None
+        full_size = re.sub(r'/\d+x\d+/', '/600x0/', src)
+        return re.sub(r'__c_[\d_]+?__', '__', full_size)
