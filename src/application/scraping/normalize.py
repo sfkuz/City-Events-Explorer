@@ -24,7 +24,7 @@ class NormalizationService:
         logger.info('Starting normalization service')
 
         listings = await self._listings_repo.get_pending_for_normalization()
-        if not listing:
+        if not listings:
             logger.info('No unprocessed events found')
             return
 
@@ -44,7 +44,7 @@ class NormalizationService:
                 logger.error(f'Failed to normalize listing {listing.listing_id}', exc_info=True)
                 results['failed'] += 1
 
-        logger.info(f'Normalization finished. saved={results['saved']}, rejected={results['rejected']}, failed={results['failed']}')
+        logger.info(f"Normalization finished. saved={results['saved']}, rejected={results['rejected']}, failed={results['failed']}")
 
     @staticmethod
     def _build_event(listing: ListingToNormalize) -> Event | None:
