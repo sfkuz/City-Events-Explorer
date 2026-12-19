@@ -55,7 +55,7 @@ async def bootstrap_application(settings: Settings,stack: AsyncExitStack) -> App
     registry.register("going", going_scraper)
 
     event_service = EventService(event_repo)
-    normalization_service = NormalizationService(listings_repo, event_repo)
+    normalization_service = NormalizationService(db_pool, listings_repo, event_repo)
 
     scraper_service = ScraperService(
         feed_repo = feed_repo,
