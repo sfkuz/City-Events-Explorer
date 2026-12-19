@@ -29,7 +29,8 @@ GOING_TAGS_TO_GENRE = {
     'rap': 'hip-hop',
     'festiwale muzyczne': 'festiwal muzyczny',
     'blues': 'blues / soul',
-    'r&b soul': 'blues / soul'
+    'r&b soul': 'blues / soul',
+    'r&b / soul': 'blues / soul'
 }
 
 class GoingScraper(ISourceScraper):
@@ -68,22 +69,19 @@ class GoingScraper(ISourceScraper):
                 ]
             }
 
-            try:
-                response = await self._fetcher.post_json(self.algolia_url, json_payload=payload, headers=self.headers)
-                data = response.get("results", [])[0]
 
-                hits = data.get("hits", [])
-                total_pages = data.get("nbPages", 1)
+            response = await self._fetcher.post_json(self.algolia_url, json_payload=payload, headers=self.headers)
+            data = response.get("results", [])[0]
 
-                for hit in hits:
-                    card = self._parse_hit_to_card(hit)
-                    if card:
-                        all_events.append(card)
-                page += 1
+            hits = data.get("hits", [])
+            total_pages = data.get("nbPages", 1)
 
-            except Exception as e:
-                logger.error(f"Error fetching Algolia for Going.pl: {e}", exc_info=True)
-                break
+            for hit in hits:
+                card = self._parse_hit_to_card(hit)
+                if card:
+                    all_events.append(card)
+            page += 1
+
         return all_events
 
     async def scrape_event_details(self, event_url: str) -> EventDetails:
@@ -101,7 +99,7 @@ class GoingScraper(ISourceScraper):
             return None
         event_url = f"https://goingapp.pl/wydarzenie/{slug}"
 
-        raw_start_date = hit.get("start_date")
+        raw_start_date = hit.get("start_date") or hit.get("rundate")
         start_at = None
         if raw_start_date:
             try:
@@ -139,12 +137,8 @@ class GoingScraper(ISourceScraper):
             else:
                 cover_image = f"https://cdn.goingapp.pl/{raw_thumb}"
 
-        locations = hit.get("locations_names")
-        city_text = None
-        if isinstance(locations, list) and len(locations) > 0:
-            city_text = str(locations[0])
-        elif isinstance(locations, str):
-            city_text = locations
+        caption = str(hit.get("caption") or "")
+        city_text = caption.rsplit(",", 1)[-1].strip() or None
 
         place = hit.get("place_name")
         location_text = None
