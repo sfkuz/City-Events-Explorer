@@ -1,6 +1,5 @@
 from __future__ import annotations
-from typing import Sequence, Any
-from unittest import result
+from typing import Sequence
 from uuid import UUID
 from datetime import datetime
 
@@ -116,7 +115,7 @@ class PostgresEventRepository(IEventRepository):
             arg_idx += 1
 
         if date_from:
-            query += f' AND start_at >= ${arg_idx}'
+            query += f' AND (start_at >= ${arg_idx} OR end_at >= ${arg_idx})'
             args.append(date_from)
             arg_idx += 1
 
@@ -151,7 +150,7 @@ class PostgresEventRepository(IEventRepository):
             arg_idx += 1
 
         if date_from:
-            query += f' AND start_at >= ${arg_idx}'
+            query += f' AND (start_at >= ${arg_idx} OR end_at >= ${arg_idx})'
             args.append(date_from)
             arg_idx += 1
 
