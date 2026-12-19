@@ -38,3 +38,18 @@ class PendingDetailEvent:
     source_code: str
     source_event_url: str
     detail_attempts: int
+
+@dataclass(slots=True, kw_only=True)
+class ListingToNormalize:
+    listing_id: UUID
+    canonical_event_id: UUID | None
+    source_event_url: str
+    title: str
+    event_start_at: datetime
+    event_end_at: datetime | None = None
+    city_text: str | None = None
+    location: str | None = None
+    genre: str | None = None
+    event_type: str | None = None
+    cover_image_url: str | None = None
+    price: int | None = None
