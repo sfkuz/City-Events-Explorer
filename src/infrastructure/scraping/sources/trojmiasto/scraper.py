@@ -17,7 +17,7 @@ class TrojmiastoScraper(ISourceScraper):
     def __init__(self, fetcher: IFetcher):
         self._fetcher = fetcher
         self.chunk_size = 20
-        self.max_scrolls = 60
+        self.max_scrolls = 10
         self.scroll_delay = 1.5
         self.max_concurrent_details = 4
 
@@ -56,6 +56,10 @@ class TrojmiastoScraper(ISourceScraper):
                 continue
 
         return list(all_events_dict.values())
+
+    async def scrape_event_details(self, event_url: str) -> EventDetails:
+        # TODO: дописать логику деталей
+        return EventDetails()
 
     def _build_ajax_url(self, encoded_path: str, offset: int) -> str:
         return (
@@ -104,7 +108,7 @@ class TrojmiastoScraper(ISourceScraper):
 
         events_dict = self._extract_events_from_json(tree)
         for card_url, html_card in html_cards.items():
-            event = self._enrich_events_from_html(html_card, card_url)
+            event = self._extract_event_from_html(html_card, card_url)
             if event:
                 events_dict[card_url] = event
 
@@ -241,7 +245,7 @@ class TrojmiastoScraper(ISourceScraper):
 
     def _extract_event_from_html(self, html_card: Node, card_url: str) -> EventCard | None:
         title = self._node_text(html_card.css_first(".event__item__title"))
-        date_el = html_card.css_first("event__item__date")
+        date_el = html_card.css_first(".event__item__date")
         if not title or not date_el:
             return None
 
