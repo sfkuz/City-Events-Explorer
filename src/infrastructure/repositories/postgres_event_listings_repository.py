@@ -34,8 +34,8 @@ class PostgresEventListingsRepository:
                     event_end_at = EXCLUDED.event_end_at,
                     city_text = EXCLUDED.city_text,
                     location = EXCLUDED.location,
-                    genre = EXCLUDED.genre,
-                    event_type = EXCLUDED.event_type,
+                    genre = COALESCE(EXCLUDED.genre, event_listings.genre),
+                    event_type = COALESCE(EXCLUDED.event_type, event_listings.event_type),
                     cover_image_url = EXCLUDED.cover_image_url,
                     price = EXCLUDED.price,
                     metadata_json = EXCLUDED.metadata_json,
@@ -50,7 +50,8 @@ class PostgresEventListingsRepository:
                               (EXCLUDED.source_event_url, EXCLUDED.title,
                               EXCLUDED.event_start_at, EXCLUDED.event_end_at,
                               EXCLUDED.city_text, EXCLUDED.location,
-                              EXCLUDED.genre, EXCLUDED.event_type,
+                              COALESCE(EXCLUDED.genre, event_listings.genre),
+                              COALESCE(EXCLUDED.event_type, event_listings.event_type),
                               EXCLUDED.cover_image_url, EXCLUDED.price)
                         THEN 'pending'
                         ELSE event_listings.normalization_status
@@ -60,6 +61,10 @@ class PostgresEventListingsRepository:
 
         values = []
         for card in cards:
+            if card.event_start_at is None or len(card.external_event_id) > 255:
+                logger.warning(f"Skipped invalid card {card.source_event_url}: no start date or too long external id")
+                continue
+
             detail_status = 'done' if card.detail_complete else 'pending'
             meta_json = json.dumps(card.metadata_json) if card.metadata_json else '{}'
 
@@ -143,14 +148,12 @@ class PostgresEventListingsRepository:
         query = """
             UPDATE event_listings
             SET detail_status = 'done',
-                description_text = COALESCE($2, description_text),
-                description_html = COALESCE($3, description_html),
-                price = COALESCE($4, price),
+                price = COALESCE($2, price),
                 detail_fetched_at = NOW(),
                 last_error = NULL
             WHERE id = $1
         """
-        await self._pool.execute(query, listing_id, details.description_text, details.description_html, details.price)
+        await self._pool.execute(query, listing_id, details.price)
         logger.debug(f"Details successfully saved for listing {listing_id}")
 
     async def mark_detail_failed(self, listing_id: UUID, error_msg: str, attempts: int, next_retry: datetime, status: str) -> None:
