@@ -5,7 +5,8 @@ from aiogram.fsm.context import FSMContext
 from aiogram.exceptions import TelegramBadRequest
 
 import logging
-from datetime import datetime, timezone
+from datetime import datetime
+from zoneinfo import ZoneInfo
 
 from app.tg_bot.utils import resolve_dates
 from application.events.service import EventService
@@ -175,10 +176,11 @@ async def process_own_dates(message: Message, state: FSMContext):
 
         start_str, end_str = parts
 
-        start_date = datetime.strptime(start_str, '%d.%m.%Y').replace(tzinfo=timezone.utc)
-        end_date = datetime.strptime(end_str, '%d.%m.%Y').replace(tzinfo=timezone.utc)
+        tz = ZoneInfo('Europe/Warsaw')
+        start_date = datetime.strptime(start_str, '%d.%m.%Y').replace(tzinfo=tz)
+        end_date = datetime.strptime(end_str, '%d.%m.%Y').replace(hour=23, minute=59, second=59, tzinfo=tz)
 
-        today = datetime.now(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
+        today = datetime.now(tz).replace(hour=0, minute=0, second=0, microsecond=0)
         if start_date < today:
             await message.answer('You cannot search for events in the past. Please enter future dates')
             return
@@ -230,7 +232,7 @@ async def execute_search(callback: CallbackQuery, state: FSMContext, event_servi
     genres = search_data.get('genres', [])
     types = search_data.get('types', [])
     date_from, date_to = resolve_dates(
-        search_data.get('date_value'), search_data.get('date_from', search_data.get('date_to'))
+        search_data.get('date_value'), search_data.get('date_from'), search_data.get('date_to')
     )
 
     total_count = await event_service.count_search_events(
