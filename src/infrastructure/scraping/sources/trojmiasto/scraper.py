@@ -249,7 +249,7 @@ class TrojmiastoScraper(ISourceScraper):
         if not title or not date_el:
             return None
 
-        if " - " in self._node_text(date_el).split("godz.")[0]:
+        if " - " in self._node_text(date_el).lower().split("godz.")[0]:
             return None
 
         start_at = self._safe_parse_dt(date_el.attributes.get("content"))
