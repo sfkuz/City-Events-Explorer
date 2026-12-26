@@ -4,7 +4,7 @@ from abc import ABC, abstractmethod
 from typing import Sequence
 
 from domain.users.entities import User, UserPreferences
-from domain.users.enum import PrefernceCategory
+from domain.users.enum import PreferenceCategory
 
 class IUserRepository(ABC):
 
@@ -21,9 +21,10 @@ class IUserRepository(ABC):
         ...
 
     @abstractmethod
-    async def toggle_preference(self, user_id: int, category: PrefernceCategory, value: str) -> UserPreferences:
+    async def toggle_preference(self, user_id: int, category: PreferenceCategory, value: str) -> UserPreferences:
         ...
 
     @abstractmethod
-    async def replace_preferences(self, user_id: int, category: PrefernceCategory, values: Sequence[str]) -> UserPreferences:
+    async def replace_preferences(
+            self, user_id: int, category: PreferenceCategory, values: Sequence[str]) -> UserPreferences:
         ...
